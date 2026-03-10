@@ -1,0 +1,24 @@
+Method     Path                                     Name
+------------------------------------------------------------
+HEAD       /api/v1/openapi.json                     openapi
+GET        /api/v1/openapi.json                     openapi
+HEAD       /docs                                    swagger_ui_html
+GET        /docs                                    swagger_ui_html
+HEAD       /docs/oauth2-redirect                    swagger_ui_redirect
+GET        /docs/oauth2-redirect                    swagger_ui_redirect
+HEAD       /redoc                                   redoc_html
+GET        /redoc                                   redoc_html
+GET        /health                                  health_check
+POST       /api/v1/login/access-token               login_access_token
+POST       /api/v1/login/register                   register_user
+GET        /api/v1/login/me                         read_user_me
+GET        /api/v1/shipments/providers              read_providers
+POST       /api/v1/shipments/                       create_shipment
+GET        /api/v1/shipments/                       read_shipments
+GET        /api/v1/shipments/{id}                   read_shipment
+GET        /api/v1/analytics/courier-performance    get_courier_performance
+GET        /api/v1/analytics/shipment-trends        get_shipment_trends
+GET        /api/v1/analytics/overview-stats         get_overview_stats
+GET        /api/v1/notifications/                   read_notifications
+PUT        /api/v1/notifications/{id}/read          mark_notification_read
+N/A        /ws/{user_id}                            websocket_endpoint

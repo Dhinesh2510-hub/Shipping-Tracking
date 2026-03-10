@@ -1,0 +1,15 @@
+{
+    "name": "trackport-unified",
+    "version": "1.0.0",
+    "description": "Unified Logistics Tracking Ecosystem",
+    "scripts": {
+        "start": "powershell -ExecutionPolicy Bypass -File ./launch.ps1",
+        "launch": "powershell -ExecutionPolicy Bypass -File ./launch.ps1",
+        "seed": "docker-compose exec backend python seed.py",
+        "seed:extra": "docker-compose exec backend python seed_extra.py",
+        "logs": "docker-compose logs -f"
+    },
+    "keywords": [],
+    "author": "Antigravity",
+    "license": "ISC"
+}
