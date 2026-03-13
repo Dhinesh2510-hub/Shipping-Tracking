@@ -16,12 +16,16 @@ const Shipments = () => {
     const [loading, setLoading] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [liveUpdate, setLiveUpdate] = useState(null);
+    const [total, setTotal] = useState(0);
+    const [skip, setSkip] = useState(0);
+    const limit = 10;
     const [searchQuery, setSearchQuery] = useState('');
     const [debouncedQuery, setDebouncedQuery] = useState('');
 
     useEffect(() => {
         const timer = setTimeout(() => {
             setDebouncedQuery(searchQuery);
+            setSkip(0); // Reset skip on new search
         }, 500);
         return () => clearTimeout(timer);
     }, [searchQuery]);
@@ -29,11 +33,13 @@ const Shipments = () => {
     const fetchShipments = async (isBackground = false) => {
         if (!isBackground) setLoading(true);
         try {
-            const data = await shipmentService.getShipments(debouncedQuery);
-            setShipments(Array.isArray(data) ? data : []);
+            const data = await shipmentService.getShipments(debouncedQuery, skip, limit);
+            setShipments(data.items || []);
+            setTotal(data.total || 0);
         } catch (err) {
             console.error('Failed to fetch shipments', err);
             setShipments([]);
+            setTotal(0);
         } finally {
             setLoading(false);
         }
@@ -41,7 +47,7 @@ const Shipments = () => {
 
     useEffect(() => {
         fetchShipments();
-    }, [debouncedQuery]);
+    }, [debouncedQuery, skip]);
 
     useEffect(() => {
         const params = new URLSearchParams(location.search);
@@ -75,12 +81,15 @@ const Shipments = () => {
         return diff > 0 ? 'Due soon' : 'Overdue';
     };
 
+    const totalPages = Math.ceil(total / limit);
+    const currentPage = Math.floor(skip / limit) + 1;
+
     return (
         <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
             <div className="flex items-center justify-between">
                 <div>
                     <h1 className="text-4xl font-black text-slate-900 mb-2">Shipments</h1>
-                    <p className="text-slate-500 font-medium">Manage and track your global logistics</p>
+                    <p className="text-slate-500 font-medium">Manage and track {total} global shipments</p>
                 </div>
                 <div className="flex gap-4">
                     <button
@@ -102,7 +111,7 @@ const Shipments = () => {
                 </div>
             </div>
 
-            <div className="glass rounded-3xl overflow-hidden shadow-2xl">
+            <div className="glass rounded-3xl overflow-hidden shadow-2xl flex flex-col">
                 <table className="w-full text-left border-collapse">
                     <thead>
                         <tr className="border-b border-slate-100">
@@ -197,6 +206,34 @@ const Shipments = () => {
                         )}
                     </tbody>
                 </table>
+                
+                {/* Pagination Controls */}
+                {totalPages > 1 && (
+                    <div className="px-8 py-6 border-t border-slate-100 flex items-center justify-between bg-slate-50/50">
+                        <div className="text-xs font-bold text-slate-400 uppercase tracking-widest">
+                            Showing {skip + 1} - {Math.min(skip + limit, total)} of {total}
+                        </div>
+                        <div className="flex gap-2">
+                            <button
+                                disabled={skip === 0}
+                                onClick={() => setSkip(Math.max(0, skip - limit))}
+                                className="px-4 py-2 glass rounded-xl text-xs font-black uppercase tracking-widest disabled:opacity-30 transition-all hover:bg-white active:scale-95"
+                            >
+                                Previous
+                            </button>
+                            <div className="flex items-center px-4 text-xs font-black text-primary bg-primary/10 rounded-xl ring-1 ring-primary/20">
+                                {currentPage} / {totalPages}
+                            </div>
+                            <button
+                                disabled={skip + limit >= total}
+                                onClick={() => setSkip(skip + limit)}
+                                className="px-4 py-2 glass rounded-xl text-xs font-black uppercase tracking-widest disabled:opacity-30 transition-all hover:bg-white active:scale-95"
+                            >
+                                Next
+                            </button>
+                        </div>
+                    </div>
+                )}
             </div>
 
             <AddShipmentModal

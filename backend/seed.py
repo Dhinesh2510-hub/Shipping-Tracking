@@ -62,10 +62,13 @@ def seed_data():
 
         # 3. Sample Shipments
         sample_shipments = [
-            {"tracking_number": "TRK-NYC-7782", "provider_code": "FEDEX", "product_id": "PREMIUM-GLASS-01", "origin": "New York, NY", "destination": "Memphis, TN", "status": ShipmentStatusEnum.IN_TRANSIT},
-            {"tracking_number": "DLV-BOM-9901", "provider_code": "DELHIVERY", "product_id": "ECO-PACK-V2", "origin": "Mumbai, IN", "destination": "Delhi, IN", "status": ShipmentStatusEnum.PICKED_UP},
-            {"tracking_number": "BD-BLR-4432", "provider_code": "BLUEDART", "product_id": "TECH-SPEC-X", "origin": "Bangalore, IN", "destination": "Chennai, IN", "status": ShipmentStatusEnum.DELIVERED},
-            {"tracking_number": "DTDC-HYD-1122", "provider_code": "DTDC", "product_id": "OFFICE-STATIONERY", "origin": "Hyderabad, IN", "destination": "Mumbai, IN", "status": ShipmentStatusEnum.DELAYED}
+            {"tracking_number": "DLV-MAA-1001", "provider_code": "DELHIVERY", "product_id": "SMARTPHONE-Z1", "origin": "Chennai, TN", "destination": "Bangalore, IN", "status": ShipmentStatusEnum.IN_TRANSIT},
+            {"tracking_number": "BLU-BOM-2002", "provider_code": "BLUEDART", "product_id": "LAPTOP-X5", "origin": "Mumbai, IN", "destination": "Hyderabad, IN", "status": ShipmentStatusEnum.PICKED_UP},
+            {"tracking_number": "IND-DEL-3003", "provider_code": "INDIAPOST", "product_id": "DOCS-LEGAL", "origin": "Delhi, IN", "destination": "Madurai, TN", "status": ShipmentStatusEnum.PENDING},
+            {"tracking_number": "DTD-CBE-4004", "provider_code": "DTDC", "product_id": "TEXTILES-KRP", "origin": "Coimbatore, TN", "destination": "Chennai, TN", "status": ShipmentStatusEnum.DELIVERED},
+            {"tracking_number": "DLV-HYD-5005", "provider_code": "DELHIVERY", "product_id": "PHARMA-COOL", "origin": "Hyderabad, IN", "destination": "Mumbai, IN", "status": ShipmentStatusEnum.DELAYED},
+            {"tracking_number": "ANOMALY_TEST", "provider_code": "FEDEX", "product_id": "SECURITY-VAL-1", "origin": "Bangalore, IN", "destination": "Delhi, IN", "status": ShipmentStatusEnum.IN_TRANSIT},
+            {"tracking_number": "DLV-PNQ-7007", "provider_code": "DELHIVERY", "product_id": "AUTO-PARTS", "origin": "Pune, MH", "destination": "Ahmedabad, GJ", "status": ShipmentStatusEnum.IN_TRANSIT},
         ]
 
         for s_data in sample_shipments:

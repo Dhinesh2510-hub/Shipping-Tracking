@@ -5,11 +5,28 @@ import shipmentService from '../services/shipmentService';
 
 const Analytics = () => {
     const [data, setData] = useState([]);
+    const [successRate, setSuccessRate] = useState(null);
+    const [avgDelivery, setAvgDelivery] = useState(null);
+    const [delayAnalysis, setDelayAnalysis] = useState(null);
     const [loading, setLoading] = useState(true);
 
     const fetchAnalytics = async () => {
         try {
             const performance = await shipmentService.getCourierPerformance() || [];
+            const success = await shipmentService.getDeliverySuccessRate().catch(() => null);
+            const avg = await shipmentService.getAverageDeliveryTime().catch(() => null);
+            const delay = await shipmentService.getDelayAnalysis().catch(() => null);
+
+            if (success) {
+                setSuccessRate(success.success_rate);
+            }
+            if (avg) {
+                setAvgDelivery(avg.average_hours);
+            }
+            if (delay) {
+                setDelayAnalysis(delay);
+            }
+
             // Map backend data to chart format
             if (Array.isArray(performance)) {
                 setData(performance.map(p => ({
@@ -83,6 +100,51 @@ const Analytics = () => {
                         </ResponsiveContainer>
                     </div>
                 </div>
+
+                <div className="lg:col-span-2 glass p-10 rounded-[4rem] border border-slate-100 bg-slate-900 text-white relative overflow-hidden">
+                    <div className="absolute top-0 right-0 p-12 opacity-10"><BarChart3 size={150} /></div>
+                    <h2 className="text-xs font-black mb-10 text-slate-400 uppercase tracking-[0.3em]">Network Courier Efficiency Index</h2>
+                    <div className="h-[250px]">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={data} layout="vertical">
+                                <XAxis type="number" hide />
+                                <YAxis dataKey="name" type="category" stroke="#fff" axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: 900 }} />
+                                <Tooltip cursor={{ fill: 'transparent' }} contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '12px' }} />
+                                <Bar dataKey="performance" radius={[0, 10, 10, 0]}>
+                                    {data.map((entry, index) => (
+                                        <Cell key={`cell-${index}`} fill={entry.performance > 90 ? '#10b981' : '#f59e0b'} />
+                                    ))}
+                                </Bar>
+                            </BarChart>
+                        </ResponsiveContainer>
+                    </div>
+                    <div className="mt-8 grid grid-cols-2 md:grid-cols-4 gap-6">
+                        {data.map((d, i) => (
+                            <div key={i} className="p-4 bg-white/5 rounded-2xl border border-white/10">
+                                <div className="text-[8px] font-black text-slate-500 uppercase tracking-widest mb-1">{d.name}</div>
+                                <div className="text-xl font-black">{d.performance}%</div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-10">
+                <div className="glass p-10 rounded-[3rem] border border-slate-100">
+                    <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4">Delivery Success Rate</div>
+                    <div className="text-5xl font-black text-slate-900">{successRate !== null ? `${successRate}%` : '—'}</div>
+                    <div className="text-xs font-bold text-slate-500 uppercase tracking-widest mt-2">On-time deliveries</div>
+                </div>
+                <div className="glass p-10 rounded-[3rem] border border-slate-100">
+                    <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4">Average Transit Time</div>
+                    <div className="text-5xl font-black text-slate-900">{avgDelivery !== null ? `${avgDelivery}h` : '—'}</div>
+                    <div className="text-xs font-bold text-slate-500 uppercase tracking-widest mt-2">(Delivered shipments)</div>
+                </div>
+                <div className="glass p-10 rounded-[3rem] border border-slate-100">
+                    <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4">Delayed Shipments</div>
+                    <div className="text-5xl font-black text-slate-900">{delayAnalysis?.count ?? '—'}</div>
+                    <div className="text-xs font-bold text-slate-500 uppercase tracking-widest mt-2">Identified delays</div>
+                </div>
             </div>
 
             <div className="glass p-12 rounded-[4rem] border border-slate-100 shadow-2xl relative overflow-hidden group">
@@ -90,7 +152,7 @@ const Analytics = () => {
                     <BarChart3 size={200} className="text-primary" />
                 </div>
                 <div className="relative z-10">
-                    <h2 className="text-3xl font-black mb-6 text-slate-900 tracking-tighter">AI Logistics <span className="text-primary italic">Intelligence</span></h2>
+                    <h2 className="text-3xl font-black mb-6 text-slate-900 tracking-tighter">Logistics <span className="text-primary italic">Intelligence</span></h2>
                     <p className="text-slate-500 mb-10 text-xl font-bold leading-relaxed max-w-3xl uppercase tracking-tighter">
                         Streaming analysis detects persistent bottlenecks in the
                         <span className="text-primary mx-2 px-3 py-1 bg-primary/10 rounded-lg">North-East Sector</span>.

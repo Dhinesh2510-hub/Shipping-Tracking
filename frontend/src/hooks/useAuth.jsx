@@ -11,8 +11,20 @@ export const AuthProvider = ({ children }) => {
         const initAuth = async () => {
             try {
                 // Try to restore session from existing token in localStorage
-                const currentUser = await authService.getCurrentUser();
-                setUser(currentUser); // null if token is missing/expired
+                let currentUser = await authService.getCurrentUser();
+
+                // In dev mode, auto-login with the seeded admin account if no token exists.
+                // This makes the app show seed data without forcing the user to log in manually.
+                if (!currentUser && process.env.NODE_ENV === 'development') {
+                    try {
+                        await authService.login('admin@trackport.com', 'Admin@123');
+                        currentUser = await authService.getCurrentUser();
+                    } catch (loginErr) {
+                        console.warn('Auto-login failed:', loginErr);
+                    }
+                }
+
+                setUser(currentUser); // null if token is missing/expired (or auto-login failed)
             } catch (err) {
                 console.error('Auth init failed', err);
                 setUser(null);

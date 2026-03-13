@@ -1,7 +1,18 @@
-import React, { useMemo } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
+import React, { useMemo, useEffect } from 'react';
+import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+
+// Component to handle auto-panning when truck moves
+const AutoCenter = ({ position }) => {
+    const map = useMap();
+    useEffect(() => {
+        if (position && !isNaN(position[0])) {
+            map.panTo(position, { animate: true, duration: 1 });
+        }
+    }, [position, map]);
+    return null;
+};
 
 const cityCoords = {
     "Chennai, TN": [13.0827, 80.2707],
@@ -25,31 +36,42 @@ const cityCoords = {
 };
 
 // Custom Premium SVG Icons for Leaflet
-const createCustomIcon = (color, scale = 1, isPulse = false) => {
+const createCustomIcon = (color, scale = 1, isPulse = false, type = 'pin') => {
     const pulseHtml = isPulse ? `
         <div class="absolute inset-0 flex items-center justify-center">
-            <div class="w-8 h-8 bg-teal-400/40 rounded-full animate-ping"></div>
+            <div class="w-12 h-12 bg-teal-400/20 rounded-full animate-ping"></div>
         </div>
     ` : '';
+
+    const iconSvg = type === 'truck' ? `
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M1 14h3m15 0h3M3 8h10.272a2 2 0 0 1 1.664.89l2.857 4.283A2 2 0 0 1 19.457 14.23L19 19H5l-.4-5M5 19a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm14 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M13 14V8" stroke="${color}" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+    ` : `
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" fill="${color}" stroke="white" stroke-width="1.5"/>
+            <circle cx="12" cy="9" r="2.5" fill="white"/>
+        </svg>
+    `;
 
     return L.divIcon({
         className: 'custom-div-icon',
         html: `
             <div class="relative flex items-center justify-center" style="transform: scale(${scale});">
                 ${pulseHtml}
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" fill="${color}" stroke="white" stroke-width="1.5"/>
-                    <circle cx="12" cy="9" r="2.5" fill="white"/>
-                </svg>
+                <div class="bg-white p-1.5 rounded-lg shadow-lg border border-slate-100">
+                    ${iconSvg}
+                </div>
             </div>
         `,
-        iconSize: [32, 32],
-        iconAnchor: [16, 32],
-        popupAnchor: [0, -32]
+        iconSize: [40, 40],
+        iconAnchor: [20, 20],
+        popupAnchor: [0, -20]
     });
 };
 
-const ShipmentMap = ({ origin, destination, currentLocation, status, currentLat, currentLng, originLat, originLng, destLat, destLng }) => {
+const ShipmentMap = ({ origin, destination, currentLocation, status, currentLat, currentLng, originLat, originLng, destLat, destLng, optimized_polyline }) => {
     const originPos = useMemo(() => {
         if (originLat && originLng) return [originLat, originLng];
         return (origin && cityCoords[origin]) ? cityCoords[origin] : [13.0827, 80.2707];
@@ -61,7 +83,9 @@ const ShipmentMap = ({ origin, destination, currentLocation, status, currentLat,
     }, [destination, destLat, destLng]);
 
     const livePos = useMemo(() => {
-        if (currentLat && currentLng) return [currentLat, currentLng];
+        const lat = parseFloat(currentLat);
+        const lng = parseFloat(currentLng);
+        if (!isNaN(lat) && !isNaN(lng)) return [lat, lng];
         return (currentLocation && cityCoords[currentLocation]) ? cityCoords[currentLocation] : null;
     }, [currentLocation, currentLat, currentLng]);
 
@@ -74,10 +98,20 @@ const ShipmentMap = ({ origin, destination, currentLocation, status, currentLat,
     }, [livePos, originPos, destPos]);
 
     const icons = {
-        origin: createCustomIcon('#94a3b8', 1), // slate-400
-        destination: createCustomIcon('#0f172a', 1), // slate-900
-        live: createCustomIcon('#14b8a6', 1.2, true) // teal-500 + pulse
+        origin: createCustomIcon('#94a3b8', 1, false, 'pin'), // slate-400
+        destination: createCustomIcon('#0f172a', 1, false, 'pin'), // slate-900
+        live: createCustomIcon('#14b8a6', 1.2, true, 'truck') // teal-500 + pulse
     };
+
+    const optimizedRoute = useMemo(() => {
+        if (!optimized_polyline) return null;
+        try {
+            return JSON.parse(optimized_polyline);
+        } catch (e) {
+            console.error("Failed to parse optimized polyline", e);
+            return null;
+        }
+    }, [optimized_polyline]);
 
     if (!center || isNaN(center[0])) return null;
 
@@ -92,18 +126,21 @@ const ShipmentMap = ({ origin, destination, currentLocation, status, currentLat,
                 .leaflet-container {
                     background: #f8fafc !important;
                 }
+                /* Smooth Truck Movement */
+                .leaflet-marker-icon {
+                    transition: transform 1.2s linear !important;
+                }
                 `}
             </style>
 
             <MapContainer
                 center={center}
-                zoom={7}
-                scrollWheelZoom={false}
+                zoom={12}
+                scrollWheelZoom={true}
                 className="h-full w-full z-0"
                 zoomControl={false}
-                dragging={false}
-                doubleClickZoom={false}
             >
+                {livePos && <AutoCenter position={livePos} />}
                 <TileLayer
                     url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                     attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
@@ -142,6 +179,14 @@ const ShipmentMap = ({ origin, destination, currentLocation, status, currentLat,
                     positions={[originPos, destPos]}
                     pathOptions={{ color: '#94a3b8', weight: 1, dashArray: '5, 10', opacity: 0.3 }}
                 />
+
+                {/* Optimized Route (Solid Indigo) */}
+                {optimizedRoute && (
+                    <Polyline
+                        positions={optimizedRoute}
+                        pathOptions={{ color: '#6366f1', weight: 2, dashArray: '5, 5', opacity: 0.6 }}
+                    />
+                )}
 
                 {/* Progress Route (Solid Teal) */}
                 {livePos && (

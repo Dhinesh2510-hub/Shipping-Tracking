@@ -21,6 +21,7 @@ class ShipmentBase(BaseModel):
     provider_code: str # FEDEX, DELHIVERY, etc.
     origin: Optional[str] = None
     destination: Optional[str] = None
+    current_location: Optional[str] = None
     customer_email: Optional[str] = None
     customer_phone: Optional[str] = None
     product_id: Optional[str] = None
@@ -43,9 +44,16 @@ class Shipment(ShipmentBase):
     current_lng: Optional[float] = None
     origin_lat: Optional[float] = None
     origin_lng: Optional[float] = None
-    dest_lat: Optional[float] = None
-    dest_lng: Optional[float] = None
+    destination_lat: Optional[float] = None
+    destination_lng: Optional[float] = None
     estimated_delivery: Optional[datetime] = None
+    
+    # Advanced Features
+    delay_risk_score: Optional[float] = 0.0
+    delay_reason: Optional[str] = None
+    predicted_delivery: Optional[datetime] = None
+    optimized_polyline: Optional[str] = None
+
     created_at: datetime
     updated_at: Optional[datetime] = None
     events: List[ShipmentEvent] = []
@@ -62,6 +70,14 @@ class ProviderCreate(BaseModel):
 class Provider(ProviderCreate):
     id: UUID
     is_active: bool
+
+    class Config:
+        from_attributes = True
+class ShipmentPagination(BaseModel):
+    items: List[Shipment]
+    total: int
+    skip: int
+    limit: int
 
     class Config:
         from_attributes = True

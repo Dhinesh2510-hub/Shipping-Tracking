@@ -16,7 +16,15 @@ def get_engine():
     retries = 5
     while retries > 0:
         try:
-            engine = create_engine(settings.SQLALCHEMY_DATABASE_URL, **engine_args)
+            engine = create_engine(
+                settings.SQLALCHEMY_DATABASE_URL,
+                pool_pre_ping=True,
+                pool_recycle=300,
+                pool_size=10,
+                max_overflow=20,
+                connect_args={"connect_timeout": 10},
+                **engine_args
+            )
             # Test connection
             with engine.connect() as conn:
                 logger.info("✅ Database connection established")

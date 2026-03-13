@@ -15,20 +15,28 @@ class Settings(BaseSettings):
     
     @property
     def SQLALCHEMY_DATABASE_URL(self) -> str:
-        # If DOCKER_ENV is set, we MUST use the provided DATABASE_URL (usually Postgres)
-        # Otherwise, we default to local SQLite for easier local development
-        if os.getenv("DOCKER_ENV") == "true":
-            return self.DATABASE_URL
-        return os.getenv("DATABASE_URL", "sqlite:///./shipping.db")
+        # Prioritize the environment variable (Supabase)
+        return os.getenv("DATABASE_URL", self.DATABASE_URL)
     
     SECRET_KEY: str = os.getenv("SECRET_KEY", "secret")
     ALGORITHM: str = os.getenv("ALGORITHM", "HS256")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", 30))
+    # Enable fallback to a seeded admin user when no access token is provided.
+    # This is useful during development but should be disabled in production.
+    ALLOW_INSECURE_FALLBACK: bool = os.getenv("ALLOW_INSECURE_FALLBACK", "false").lower() in ["1", "true", "yes"]
     
     SMTP_SERVER: str = os.getenv("SMTP_SERVER", "")
     SMTP_PORT: int = int(os.getenv("SMTP_PORT", 587))
     SMTP_USER: str = os.getenv("SMTP_USER", "")
     SMTP_PASSWORD: str = os.getenv("SMTP_PASSWORD", "")
+
+    # For mobile QR scanning, we need the local network IP and port
+    MOBILE_SCAN_HOST: str = os.getenv("MOBILE_SCAN_HOST", "")
+    MOBILE_SCAN_PORT: int = int(os.getenv("MOBILE_SCAN_PORT", 5173))
+
+    # Supabase Configuration
+    SUPABASE_URL: str = os.getenv("SUPABASE_URL", "")
+    SUPABASE_SERVICE_ROLE_KEY: str = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
 
     class Config:
         case_sensitive = True

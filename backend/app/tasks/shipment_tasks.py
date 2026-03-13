@@ -3,6 +3,8 @@ from ..database import SessionLocal
 from ..models import models
 from ..adapters.factory import AdapterFactory
 from ..config import settings
+from ..services.blockchain_service import BlockchainService
+from ..services.telemetry_service import TelemetryService
 import redis
 import json
 
@@ -121,7 +123,56 @@ def poll_shipment_status(shipment_id: str):
         
         db.commit()
 
-        # 3. Broadcast Update (including coordinates)
+        # 3. Generate IoT telemetry and persist as a time-series record
+        telemetry = TelemetryService.generate_sensor_reading(shipment)
+        TelemetryService.record_telemetry(db, shipment, telemetry)
+
+        # 4. Add immutable blockchain-style record for audit & tamper-proof tracking
+        try:
+            BlockchainService.add_record(
+                db,
+                str(shipment.id),
+                {
+                    "status": shipment.status,
+                    "location": {
+                        "lat": shipment.current_lat,
+                        "lng": shipment.current_lng,
+                    },
+                    "estimated_delivery": shipment.estimated_delivery.isoformat() if shipment.estimated_delivery else None,
+                    "telemetry": telemetry,
+                    "event": {
+                        "status": new_status,
+                        "location": tracking_data.get("location"),
+                        "description": tracking_data.get("description"),
+                    }
+                }
+            )
+        except Exception:
+            # On failure, do not interrupt shipment polling; log if necessary
+            pass
+
+        # 5. Cache the latest shipment snapshot for faster lookups
+        cache_key = f"shipment:{shipment.id}"
+        cache_key_tracking = f"shipment:tracking:{shipment.tracking_number}"
+        try:
+            cache_payload = {
+                "id": str(shipment.id),
+                "tracking_number": shipment.tracking_number,
+                "status": shipment.status,
+                "current_lat": shipment.current_lat,
+                "current_lng": shipment.current_lng,
+                "estimated_delivery": shipment.estimated_delivery.isoformat() if shipment.estimated_delivery else None,
+                "predicted_delivery": shipment.predicted_delivery.isoformat() if getattr(shipment, "predicted_delivery", None) else None,
+                "delay_risk_score": getattr(shipment, "delay_risk_score", None),
+                "delay_reason": getattr(shipment, "delay_reason", None),
+                "telemetry": telemetry,
+            }
+            redis_client.set(cache_key, json.dumps(cache_payload), ex=90)
+            redis_client.set(cache_key_tracking, json.dumps(cache_payload), ex=90)
+        except Exception:
+            pass
+
+        # 6. Broadcast Update (including coordinates + telemetry)
         update_msg = {
             "type": "shipment_update",
             "user_id": str(shipment.user_id),
@@ -131,7 +182,8 @@ def poll_shipment_status(shipment_id: str):
             "current_location": {
                 "lat": shipment.current_lat,
                 "lng": shipment.current_lng
-            } if shipment.current_lat else None
+            } if shipment.current_lat else None,
+            "telemetry": telemetry,
         }
         redis_client.publish("shipment_updates", json.dumps(update_msg))
         

@@ -6,6 +6,7 @@ import Shipments from './Shipments';
 import Analytics from './Analytics';
 import Notifications from './Notifications';
 import ShipmentDetail from './ShipmentDetail';
+import DataVault from './DataVault';
 
 const Dashboard = () => {
     return (
@@ -20,6 +21,7 @@ const Dashboard = () => {
                     </Route>
                     <Route path="analytics" element={<Analytics />} />
                     <Route path="notifications" element={<Notifications />} />
+                    <Route path="vault" element={<DataVault />} />
                     <Route path="*" element={<Navigate to="/dashboard" />} />
                 </Routes>
             </main>

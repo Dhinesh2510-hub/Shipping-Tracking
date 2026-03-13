@@ -72,5 +72,5 @@ A production-grade SaaS shipment tracking system that integrates multiple courie
 4. **SSL Setup**: Use Certbot for Let's Encrypt SSL.
 5. **Environment Variables**: Populate the production `.env` files.
 
-## 📊 Analytics & AI
+## 📊 Analytics & Intelligence
 The platform uses historical shipment event data to calculate a "Route Risk Score" which predicts potential delays before they happen. Anomaly detection flags shipments that haven't moved in 48 hours or show "logical backtracking" in their status updates.

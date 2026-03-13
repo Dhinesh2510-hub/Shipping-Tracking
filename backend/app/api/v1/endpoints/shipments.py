@@ -1,13 +1,25 @@
 from typing import Any, List
+import json
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, joinedload
 from uuid import UUID
+
+import redis
 
 from app.database import get_db
 from app.models import models
 from app.schemas import shipment as schemas
 from app.api import deps
 from app.adapters.factory import AdapterFactory
+from app.services.analytics import AnalyticsService
+from app.services.blockchain_service import BlockchainService
+from app.services.telemetry_service import TelemetryService
+from app.services.qr_service import QRService
+from app.config import settings
+
+# Cache endpoint responses for short bursts to improve responsiveness
+redis_client = redis.from_url(settings.REDIS_URL)
 
 router = APIRouter()
 
@@ -44,7 +56,7 @@ def create_shipment(
         customer_phone=shipment_in.customer_phone,
         ordered_at=shipment_in.ordered_at,
         estimated_delivery=shipment_in.estimated_delivery,
-        status="pending"
+        status="in_transit" if shipment_in.current_location else "pending"
     )
     db.add(shipment)
     db.commit()
@@ -84,7 +96,7 @@ def create_shipment(
     
     return shipment
 
-@router.get("/", response_model=List[schemas.Shipment])
+@router.get("/", response_model=schemas.ShipmentPagination)
 def read_shipments(
     db: Session = Depends(get_db),
     skip: int = 0,
@@ -92,7 +104,7 @@ def read_shipments(
     q: str = None,
     current_user: models.User = Depends(deps.get_current_active_user)
 ) -> Any:
-    """Retrieve shipments with optional search query"""
+    """Retrieve shipments with optional search query and pagination"""
     query = db.query(models.Shipment).options(joinedload(models.Shipment.provider))
     
     # Robust role check
@@ -119,9 +131,16 @@ def read_shipments(
             (models.Shipment.origin.ilike(search_pattern)) |
             (models.Shipment.destination.ilike(search_pattern))
         )
-        
+    
+    total = query.count()
     shipments = query.offset(skip).limit(limit).all()
-    return shipments
+
+    return {
+        "items": shipments,
+        "total": total,
+        "skip": skip,
+        "limit": limit
+    }
 
 @router.get("/{id}", response_model=schemas.Shipment)
 def read_shipment(
@@ -136,7 +155,14 @@ def read_shipment(
         raise HTTPException(status_code=404, detail="Shipment not found")
     if current_user.role != "admin" and shipment.user_id != current_user.id:
         raise HTTPException(status_code=400, detail="Not enough permissions")
-    return shipment
+    
+    # [ADVANCED FEATURE] Trigger AI Delay Prediction if score is default
+    if shipment.delay_risk_score == 0.0:
+        AnalyticsService.predict_delay_v2(db, shipment)
+
+    # [ADVANCED FEATURE] Generate an optimized route (A*/Dijkstra-like) if missing
+    if not shipment.optimized_polyline:
+        AnalyticsService.get_optimized_route(db, shipment)
 
 @router.get("/track/{tracking_number}")
 def track_shipment_by_number(
@@ -146,22 +172,39 @@ def track_shipment_by_number(
     current_user: models.User = Depends(deps.get_current_active_user)
 ) -> Any:
     """Look up a shipment by tracking number and return full details"""
+    cache_key = f"shipment:tracking:{tracking_number}"
+    try:
+        cached = redis_client.get(cache_key)
+        if cached:
+            return json.loads(cached)
+    except Exception:
+        cached = None
+
     shipment = db.query(models.Shipment).filter(
         models.Shipment.tracking_number == tracking_number
     ).first()
     if not shipment:
         raise HTTPException(status_code=404, detail="Shipment not found")
-    
-    # Build rich response
+
+    # Ensure we have an optimized route for the frontend map
+    if not shipment.optimized_polyline:
+        AnalyticsService.get_optimized_route(db, shipment)
+
     provider = db.query(models.CourierProvider).filter(
         models.CourierProvider.id == shipment.provider_id
     ).first()
-    
+
     events = db.query(models.ShipmentEvent).filter(
         models.ShipmentEvent.shipment_id == shipment.id
     ).order_by(models.ShipmentEvent.timestamp.desc()).all()
-    
-    return {
+
+    # Ensure we have a prediction for the user
+    if shipment.delay_risk_score == 0.0:
+        AnalyticsService.predict_delay_v2(db, shipment)
+
+    telemetry = db.query(models.ShipmentTelemetry).filter(models.ShipmentTelemetry.shipment_id == shipment.id).order_by(models.ShipmentTelemetry.timestamp.desc()).limit(1).first()
+
+    response = {
         "id": str(shipment.id),
         "tracking_number": shipment.tracking_number,
         "provider_code": provider.code if provider else "UNKNOWN",
@@ -174,6 +217,9 @@ def track_shipment_by_number(
         "customer_phone": shipment.customer_phone,
         "ordered_at": shipment.ordered_at.isoformat() if shipment.ordered_at else None,
         "estimated_delivery": shipment.estimated_delivery.isoformat() if shipment.estimated_delivery else None,
+        "predicted_delivery": shipment.predicted_delivery.isoformat() if getattr(shipment, "predicted_delivery", None) else None,
+        "delay_risk_score": shipment.delay_risk_score,
+        "delay_reason": shipment.delay_reason,
         "created_at": shipment.created_at.isoformat() if shipment.created_at else None,
         "updated_at": shipment.updated_at.isoformat() if shipment.updated_at else None,
         "current_lat": shipment.current_lat,
@@ -182,6 +228,14 @@ def track_shipment_by_number(
         "origin_lng": shipment.origin_lng,
         "dest_lat": shipment.destination_lat,
         "dest_lng": shipment.destination_lng,
+        "optimized_polyline": shipment.optimized_polyline,
+        "latest_telemetry": {
+            "temperature_c": telemetry.temperature_c if telemetry else None,
+            "humidity_percent": telemetry.humidity_percent if telemetry else None,
+            "battery_percent": telemetry.battery_percent if telemetry else None,
+            "status_code": telemetry.status_code if telemetry else None,
+            "timestamp": telemetry.timestamp.isoformat() if telemetry else None,
+        } if telemetry else None,
         "events": [
             {
                 "status": e.status,
@@ -193,3 +247,142 @@ def track_shipment_by_number(
         ]
     }
 
+    try:
+        redis_client.set(cache_key, json.dumps(response), ex=90)
+    except Exception:
+        pass
+
+    return response
+
+@router.get("/{id}/telemetry")
+def get_shipment_telemetry(
+    *,
+    db: Session = Depends(get_db),
+    id: UUID,
+    current_user: models.User = Depends(deps.get_current_active_user)
+) -> Any:
+    """Retrieve recent IoT telemetry entries for a shipment."""
+    shipment = db.query(models.Shipment).filter(models.Shipment.id == id).first()
+    if not shipment:
+        raise HTTPException(status_code=404, detail="Shipment not found")
+    if current_user.role != "admin" and shipment.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not enough permissions")
+
+    telemetry_rows = db.query(models.ShipmentTelemetry).filter(
+        models.ShipmentTelemetry.shipment_id == id
+    ).order_by(models.ShipmentTelemetry.timestamp.desc()).limit(25).all()
+
+    return [
+        {
+            "timestamp": t.timestamp.isoformat() if t.timestamp else None,
+            "temperature_c": t.temperature_c,
+            "humidity_percent": t.humidity_percent,
+            "battery_percent": t.battery_percent,
+            "status_code": t.status_code,
+        }
+        for t in telemetry_rows
+    ]
+
+@router.get("/{id}/blockchain")
+def get_shipment_blockchain(
+    *,
+    db: Session = Depends(get_db),
+    id: UUID,
+    current_user: models.User = Depends(deps.get_current_active_user)
+) -> Any:
+    """Fetch blockchain-style proof records for a shipment."""
+    shipment = db.query(models.Shipment).filter(models.Shipment.id == id).first()
+    if not shipment:
+        raise HTTPException(status_code=404, detail="Shipment not found")
+    if current_user.role != "admin" and shipment.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not enough permissions")
+
+    verification = BlockchainService.verify_chain(db, str(id))
+    records = db.query(models.BlockchainRecord).filter(
+        models.BlockchainRecord.shipment_id == id
+    ).order_by(models.BlockchainRecord.created_at.desc()).limit(20).all()
+
+    return {
+        "verification": verification,
+        "recent_records": [
+            {
+                "id": str(r.id),
+                "previous_hash": r.previous_hash,
+                "current_hash": r.current_hash,
+                "payload": r.payload,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in records
+        ]
+    }
+
+@router.get("/{id}/qr")
+def get_shipment_qr(
+    *,
+    db: Session = Depends(get_db),
+    id: UUID,
+    current_user: models.User = Depends(deps.get_current_active_user)
+) -> Any:
+    """Generate a QR code for a shipment tracking page"""
+    shipment = db.query(models.Shipment).filter(models.Shipment.id == id).first()
+    if not shipment:
+        raise HTTPException(status_code=404, detail="Shipment not found")
+    
+    # Just check if it's their shipment or they are admin
+    if current_user.role != "admin" and shipment.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not enough permissions")
+    
+    qr_buf = QRService.generate_tracking_qr(shipment.tracking_number)
+    return StreamingResponse(qr_buf, media_type="image/png")
+
+@router.get("/{id}/qr-map")
+def get_shipment_qr_map(
+    *,
+    db: Session = Depends(get_db),
+    id: UUID,
+    current_user: models.User = Depends(deps.get_current_active_user)
+) -> Any:
+    """Generate a QR code that links directly to CURRENT live location on Google Maps"""
+    shipment = db.query(models.Shipment).filter(models.Shipment.id == id).first()
+    if not shipment:
+        raise HTTPException(status_code=404, detail="Shipment not found")
+    
+    if current_user.role != "admin" and shipment.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not enough permissions")
+    
+    # Use current lat/lng if available, otherwise origin
+    lat = shipment.current_lat if shipment.current_lat else shipment.origin_lat
+    lng = shipment.current_lng if shipment.current_lng else shipment.origin_lng
+    
+    qr_buf = QRService.generate_direct_map_qr(lat, lng)
+    return StreamingResponse(qr_buf, media_type="image/png")
+@router.get("/vault/files")
+def get_vault_files(
+    current_user: models.User = Depends(deps.get_current_active_user)
+) -> Any:
+    """List all files in the secure shipment-vault"""
+    from app.services.storage_service import storage_service
+    
+    # Check if user is admin
+    if current_user.role != "admin":
+         raise HTTPException(status_code=403, detail="Admin access required for vault")
+    
+    # 1. List session folders in 'backups/'
+    sessions = storage_service.list_files("shipment-vault", "backups")
+    
+    all_files = []
+    for session in sessions:
+        if session.get('id'): # It's a folder or file with metadata
+            folder_name = session['name']
+            filesInFolder = storage_service.list_files("shipment-vault", f"backups/{folder_name}")
+            for f in filesInFolder:
+                file_path = f"backups/{folder_name}/{f['name']}"
+                all_files.append({
+                    "name": f['name'],
+                    "session": folder_name,
+                    "size": f.get('metadata', {}).get('size', 0),
+                    "created_at": f.get('created_at'),
+                    "url": storage_service.get_public_url("shipment-vault", file_path)
+                })
+    
+    return all_files

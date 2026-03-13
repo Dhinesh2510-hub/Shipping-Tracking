@@ -3,7 +3,6 @@ import { Package, TrendingUp, Clock, AlertTriangle, ArrowRight, Search, X, MapPi
 import { useNavigate } from 'react-router-dom';
 import shipmentService from '../services/shipmentService';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
-import GlobalMap from '../components/GlobalMap';
 
 const STATUS_COLORS = {
     pending: 'bg-amber-100 text-amber-700',
@@ -150,23 +149,6 @@ const Overview = () => {
                 </button>
             </div>
 
-            {/* Global Fleet Map Overlay */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                <div className="glass p-1 rounded-[3.5rem] lg:col-span-2 h-[400px] overflow-hidden border border-slate-100 shadow-2xl relative">
-                    <GlobalMap />
-                </div>
-                <div className="glass p-10 rounded-[3.5rem] border border-slate-100 flex flex-col justify-center bg-primary/5">
-                    <h2 className="text-[10px] font-black text-primary uppercase tracking-[0.3em] mb-4">Active Vectors</h2>
-                    <p className="text-3xl font-black text-slate-900 tracking-tighter mb-4">Real-Time Network Visualization</p>
-                    <p className="text-slate-500 text-sm font-bold leading-relaxed mb-6 uppercase tracking-tight">
-                        Displaying all active logistical nodes. Assets are tracked via low-latency telemetry packets for precise positioning across the global grid.
-                    </p>
-                    <div className="flex gap-2">
-                        <div className="px-4 py-2 bg-white rounded-xl border border-slate-100 text-[10px] font-black text-slate-400">v4.0 UNIFIED</div>
-                        <div className="px-4 py-2 bg-emerald-500 rounded-xl text-[10px] font-black text-white shadow-lg shadow-emerald-200">LIVE FEED</div>
-                    </div>
-                </div>
-            </div>
 
             {/* Tracking Search Widget */}
             <div className="glass p-8 rounded-[2.5rem] border border-slate-100 relative overflow-hidden">

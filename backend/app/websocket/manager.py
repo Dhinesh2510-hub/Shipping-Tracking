@@ -48,10 +48,19 @@ class ConnectionManager:
             self.pubsub = self.redis.pubsub()
             await self.pubsub.subscribe("shipment_updates")
             asyncio.create_task(self._listen_to_redis())
+            asyncio.create_task(self._heartbeat())
             logger.info("Successfully connected to Redis for WebSockets")
         except Exception as e:
             logger.warning(f"Could not connect to Redis: {e}. Live updates will be disabled (falling back to polling).")
             self.redis = None
+
+    async def _heartbeat(self):
+        """Send a ping to all active connections every 30 seconds to keep them alive."""
+        while True:
+            await asyncio.sleep(30)
+            ping_message = {"type": "HEARTBEAT", "status": "ping"}
+            for user_id in list(self.active_connections.keys()):
+                await self.broadcast_to_user(user_id, ping_message)
 
     async def _listen_to_redis(self):
         if not self.pubsub:

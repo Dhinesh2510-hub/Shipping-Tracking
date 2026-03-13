@@ -35,11 +35,16 @@ def get_current_user(
         except (jwt.JWTError, ValidationError):
             pass
     
-    # Fallback to default admin user for unauthenticated access
-    user = db.query(models.User).filter(models.User.role == "admin").first()
+    # Fallback to default admin user for unauthenticated access (development only)
+    if not settings.ALLOW_INSECURE_FALLBACK:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
+
+    user = db.query(models.User).filter(models.User.email == "admin@trackport.com").first()
+    if not user:
+        user = db.query(models.User).filter(models.User.role == "admin").first()
     if not user:
         user = db.query(models.User).first()
-    
+
     if user:
         logger.info(f"Using fallback user: {user.email}")
     else:

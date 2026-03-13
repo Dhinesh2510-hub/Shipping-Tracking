@@ -122,6 +122,15 @@ def run_simulation():
                     }
                     try:
                         import requests
+                        # [ADVANCED FEATURE] Inject Anomaly logic
+                        # If tracking number matches, jump coordinates to trigger security alert
+                        if ship.tracking_number == "ANOMALY_TEST":
+                            ship.current_lat += 2.0
+                            ship.current_lng += 2.0
+                            update_msg["current_location"]["lat"] = ship.current_lat
+                            update_msg["current_location"]["lng"] = ship.current_lng
+                            print(f"⚠️ [ANOMALY TEST] Injecting coordinate jump for {ship.tracking_number}")
+
                         resp = requests.post(
                             f"http://127.0.0.1:8000/ws/broadcast/{ship.user_id}",
                             json=update_msg,

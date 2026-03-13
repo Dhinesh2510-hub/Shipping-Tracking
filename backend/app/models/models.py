@@ -74,12 +74,12 @@ class Shipment(Base):
     __tablename__ = "shipments"
     id = Column(GUID(), primary_key=True, default=uuid.uuid4, index=True)
     tracking_number = Column(String, index=True, nullable=False)
-    provider_id = Column(GUID(), ForeignKey("courier_providers.id"))
-    user_id = Column(GUID(), ForeignKey("users.id"))
-    status = Column(String, default=ShipmentStatusEnum.PENDING)
-    product_id = Column(String)
-    origin = Column(String)
-    destination = Column(String)
+    provider_id = Column(GUID(), ForeignKey("courier_providers.id"), index=True)
+    user_id = Column(GUID(), ForeignKey("users.id"), index=True)
+    status = Column(String, default=ShipmentStatusEnum.PENDING, index=True)
+    product_id = Column(String, index=True)
+    origin = Column(String, index=True)
+    destination = Column(String, index=True)
     customer_email = Column(String, nullable=True)
     customer_phone = Column(String, nullable=True)
     
@@ -96,6 +96,14 @@ class Shipment(Base):
     ordered_at = Column(DateTime(timezone=True))
     estimated_delivery = Column(DateTime(timezone=True))
     last_polled_at = Column(DateTime(timezone=True))
+    # AI & Predictive Analytics
+    delay_risk_score = Column(Float, default=0.0)
+    delay_reason = Column(Text, nullable=True)
+    predicted_delivery = Column(DateTime(timezone=True), nullable=True)
+    
+    # Route Optimization
+    optimized_polyline = Column(Text, nullable=True) # Encoded polyline for recommended route
+
     is_deleted = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
@@ -122,8 +130,8 @@ class ShipmentEvent(Base):
 class Notification(Base):
     __tablename__ = "notifications"
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)
-    user_id = Column(GUID(), ForeignKey("users.id"))
-    shipment_id = Column(GUID(), ForeignKey("shipments.id"))
+    user_id = Column(GUID(), ForeignKey("users.id"), index=True)
+    shipment_id = Column(GUID(), ForeignKey("shipments.id"), index=True)
     title = Column(String)
     message = Column(Text)
     type = Column(String) # email, sms, push
@@ -140,4 +148,43 @@ class AuditLog(Base):
     old_values = Column(JSON)
     new_values = Column(JSON)
     timestamp = Column(DateTime(timezone=True), server_default=func.now())
+
+class AnomalyLog(Base):
+    __tablename__ = "anomaly_logs"
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    shipment_id = Column(GUID(), ForeignKey("shipments.id"))
+    type = Column(String) # velocity_anomaly, route_deviation, tampering
+    description = Column(Text)
+    severity = Column(String, default="medium") # low, medium, high, critical
+    timestamp = Column(DateTime(timezone=True), server_default=func.now())
+    location_context = Column(JSON) # Store lat/lng at time of anomaly
+
+    shipment = relationship("Shipment")
+
+
+class ShipmentTelemetry(Base):
+    """Telemetry data emitted by IoT sensors attached to the shipment."""
+    __tablename__ = "shipment_telemetry"
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    shipment_id = Column(GUID(), ForeignKey("shipments.id"), nullable=False)
+    temperature_c = Column(Float, nullable=True)
+    humidity_percent = Column(Float, nullable=True)
+    status_code = Column(String, nullable=True)
+    battery_percent = Column(Float, nullable=True)
+    timestamp = Column(DateTime(timezone=True), server_default=func.now())
+
+    shipment = relationship("Shipment")
+
+
+class BlockchainRecord(Base):
+    """Simple blockchain-like record chain for shipment updates."""
+    __tablename__ = "blockchain_records"
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    shipment_id = Column(GUID(), ForeignKey("shipments.id"), nullable=False)
+    previous_hash = Column(String, nullable=True)
+    current_hash = Column(String, nullable=False, unique=True, index=True)
+    payload = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    shipment = relationship("Shipment")
 

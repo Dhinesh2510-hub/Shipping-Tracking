@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useCallback, useMemo, Component } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, MapPin, Truck, Mail, Phone, Calendar, Clock, Package, Shield, Layout, AlertTriangle } from 'lucide-react';
+import { ArrowLeft, MapPin, Truck, Mail, Phone, Calendar, Clock, Package, Shield, Layout, AlertTriangle, Brain, ShieldAlert, QrCode } from 'lucide-react';
 import shipmentService from '../services/shipmentService';
 import useWebSocket from '../hooks/useWebSocket';
 import { useAuth } from '../hooks/useAuth';
+import ShipmentTimeline from '../components/ShipmentTimeline';
+import { supabase } from '../services/supabaseClient';
 
-// Lazy load ShipmentMap to prevent Leaflet import crashes from blanking the page
-const ShipmentMap = React.lazy(() => import('../components/ShipmentMap'));
+import ShipmentMap from '../components/ShipmentMap';
 
 // Error Boundary for the map component
 class MapErrorBoundary extends Component {
@@ -31,8 +32,11 @@ const ShipmentDetail = () => {
     const navigate = useNavigate();
     const { user } = useAuth();
     const [shipment, setShipment] = useState(null);
+    const [lastTelemetry, setLastTelemetry] = useState(null);
+    const [blockchainProof, setBlockchainProof] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
+    const [qrMode, setQrMode] = useState('dashboard'); // 'dashboard' or 'map'
 
     const fetchDetails = useCallback(async (isBackground = false) => {
         if (!isBackground) setLoading(true);
@@ -41,6 +45,15 @@ const ShipmentDetail = () => {
             const data = await shipmentService.trackByNumber(trackingNumber);
             if (data) {
                 setShipment(data);
+                setLastTelemetry(data.latest_telemetry || null);
+
+                try {
+                    const proof = await shipmentService.getShipmentBlockchainProof(data.id);
+                    setBlockchainProof(proof);
+                } catch (e) {
+                    console.warn('Unable to fetch blockchain proof', e);
+                }
+
                 setError(null);
             } else {
                 if (!isBackground) setError('Target not found in manifest');
@@ -57,23 +70,61 @@ const ShipmentDetail = () => {
         fetchDetails();
     }, [fetchDetails]);
 
-    // Live WebSocket Updates
-    useWebSocket(user?.id, (update) => {
-        if (update && (update.tracking_number === trackingNumber || update.shipment_id === shipment?.id)) {
-            console.log('📡 Live refresh for current shipment:', update);
-            if (update.current_location) {
-                // Optimistic update of coordinates if available
-                setShipment(prev => ({
-                    ...prev,
-                    current_lat: update.current_location.lat,
-                    current_lng: update.current_location.lng,
-                    status: update.status || prev.status
-                }));
-            } else {
-                fetchDetails(true);
-            }
-        }
-    });
+    // 🚀 Supabase Realtime Updates
+    useEffect(() => {
+        if (!shipment?.id) return;
+
+        // 1. Monitor main shipment stats (Lat/Lng)
+        const mainChannel = supabase
+            .channel(`shipment_main:${shipment.id}`)
+            .on(
+                'postgres_changes',
+                {
+                    event: 'UPDATE',
+                    schema: 'public',
+                    table: 'shipments',
+                    filter: `id=eq.${shipment.id}`,
+                },
+                (payload) => {
+                    console.log('📡 Realtime Payload Received:', payload);
+                    const update = payload.new;
+                    setShipment(prev => ({ ...prev, ...update }));
+                }
+            )
+            .subscribe();
+
+        // 2. Monitor events (Status updates/Location names)
+        const eventsChannel = supabase
+            .channel(`shipment_events_sync:${shipment.id}`)
+            .on(
+                'postgres_changes',
+                {
+                    event: 'INSERT',
+                    schema: 'public',
+                    table: 'shipment_events',
+                    filter: `shipment_id=eq.${shipment.id}`,
+                },
+                (payload) => {
+                    console.log('🆕 Live Event Received:', payload.new);
+                    setShipment(prev => ({
+                        ...prev,
+                        events: [payload.new, ...(prev.events || [])]
+                    }));
+                }
+            )
+            .subscribe();
+
+        // 3. Polling Fallback (in case of Realtime replication issues)
+        const pollInterval = setInterval(() => {
+            fetchDetails(true);
+        }, 30000);
+
+        return () => {
+            supabase.removeChannel(mainChannel);
+            supabase.removeChannel(eventsChannel);
+            clearInterval(pollInterval);
+        };
+    }, [shipment?.id, fetchDetails]);
 
     const getStatusColor = (status) => {
         const s = (status || '').toLowerCase();
@@ -130,8 +181,6 @@ const ShipmentDetail = () => {
         const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
         return (R * c).toFixed(1);
     };
-
-    const [lastTelemetry, setLastTelemetry] = useState(null);
 
     const nearestCity = useMemo(() => {
         if (!shipment?.current_lat || !shipment?.current_lng) return 'In Transit';
@@ -243,11 +292,16 @@ const ShipmentDetail = () => {
                 <div className="p-8 glass rounded-[2.5rem] border-slate-100 min-w-[240px] text-right">
                     <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Estimated Arrival</div>
                     <div className="text-2xl font-black text-slate-900 tracking-tight">
-                    {formatDate(shipment?.estimated_delivery)}
-                    {shipment?.estimated_delivery && (
-                        <span className="text-sm font-medium text-slate-400 ml-2">({formatRemaining(shipment.estimated_delivery)})</span>
+                        {formatDate(shipment?.estimated_delivery)}
+                    </div>
+                    {shipment?.predicted_delivery && (
+                        <div className="mt-2 flex items-center justify-end gap-2 text-primary">
+                            <Brain size={12} className="animate-pulse" />
+                            <span className="text-[10px] font-extrabold uppercase tracking-widest">
+                                Predicted: {formatDate(shipment.predicted_delivery, { month: 'short', day: 'numeric' })}
+                            </span>
+                        </div>
                     )}
-                </div>
                 </div>
             </div>
 
@@ -327,6 +381,65 @@ const ShipmentDetail = () => {
                             </div>
                         </div>
                     </div>
+
+                    {lastTelemetry && (
+                        <div className="mt-10 grid grid-cols-2 gap-6 bg-white/40 p-6 rounded-3xl border border-slate-100">
+                            <div>
+                                <div className="text-[9px] font-black text-slate-300 uppercase tracking-widest mb-1">Temperature</div>
+                                <div className="text-lg font-black text-slate-800">{lastTelemetry.temperature_c ?? '—'}°C</div>
+                            </div>
+                            <div>
+                                <div className="text-[9px] font-black text-slate-300 uppercase tracking-widest mb-1">Humidity</div>
+                                <div className="text-lg font-black text-slate-800">{lastTelemetry.humidity_percent ?? '—'}%</div>
+                            </div>
+                            <div>
+                                <div className="text-[9px] font-black text-slate-300 uppercase tracking-widest mb-1">Battery</div>
+                                <div className="text-lg font-black text-slate-800">{lastTelemetry.battery_percent ?? '—'}%</div>
+                            </div>
+                            <div>
+                                <div className="text-[9px] font-black text-slate-300 uppercase tracking-widest mb-1">Last Updated</div>
+                                <div className="text-lg font-black text-slate-800">{lastTelemetry.timestamp ? new Date(lastTelemetry.timestamp).toLocaleString() : '—'}</div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* Risk Analysis Section */}
+            {shipment.delay_risk_score > 0 && (
+                <div className={`glass p-10 rounded-[3.5rem] border ${shipment.delay_risk_score > 0.6 ? 'bg-red-50/50 border-red-100' : 'bg-blue-50/50 border-blue-100'}`}>
+                    <div className="flex flex-col md:flex-row items-center gap-8">
+                        <div className={`p-6 rounded-[2rem] ${shipment.delay_risk_score > 0.6 ? 'bg-red-100 text-red-600' : 'bg-blue-100 text-blue-600'}`}>
+                            <Brain size={40} />
+                        </div>
+                        <div className="flex-1 text-center md:text-left">
+                            <div className="flex items-center justify-center md:justify-start gap-3 mb-2">
+                                <h3 className="text-sm font-black text-slate-900 uppercase tracking-[0.3em]">Risk Engine</h3>
+                                <span className={`px-4 py-1 rounded-full text-[10px] font-black uppercase tracking-widest ${shipment.delay_risk_score > 0.6 ? 'bg-red-500 text-white' : 'bg-blue-500 text-white'}`}>
+                                    {Math.round(shipment.delay_risk_score * 100)}% Risk
+                                </span>
+                            </div>
+                            <p className="text-base font-medium text-slate-600 leading-relaxed italic">
+                                "{shipment.delay_reason}"
+                            </p>
+                            {shipment.predicted_delivery && (
+                                <div className="mt-4 flex flex-col md:flex-row gap-4">
+                                    <div className="p-4 bg-white/50 rounded-2xl border border-primary/10 flex-1">
+                                        <div className="text-[9px] font-black text-primary uppercase tracking-widest mb-1">Adjusted Forecast</div>
+                                        <div className="text-sm font-black text-slate-900">
+                                            Expect delivery{formatDate(shipment.predicted_delivery, { weekday: 'long', month: 'long', day: 'numeric' }) !== '---' ? ' by ' + formatDate(shipment.predicted_delivery, { weekday: 'long', month: 'long', day: 'numeric' }) : ' TBD'}
+                                        </div>
+                                    </div>
+                                    <div className="p-4 bg-emerald-500/10 rounded-2xl border border-emerald-500/20 flex-1">
+                                        <div className="text-[9px] font-black text-emerald-600 uppercase tracking-widest mb-1">Mitigation Strategy</div>
+                                        <div className="text-sm font-black text-emerald-700">
+                                            {shipment.delay_risk_score > 0.6 ? 'High Priority Rerouting Initiated' : 'Monitoring Environmental Factors'}
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
                 </div>
             )}
 
@@ -335,24 +448,19 @@ const ShipmentDetail = () => {
                 <div className="lg:col-span-2 space-y-10">
                     <div className="glass p-1 rounded-[3.5rem] border-slate-100 h-[450px] overflow-hidden shadow-2xl relative">
                         <MapErrorBoundary>
-                            <React.Suspense fallback={
-                                <div className="h-full w-full flex items-center justify-center bg-slate-50">
-                                    <div className="text-xs font-black text-slate-300 uppercase tracking-widest animate-pulse">Loading Map...</div>
-                                </div>
-                            }>
-                                <ShipmentMap
-                                    origin={shipment?.origin}
-                                    destination={shipment?.destination}
-                                    currentLocation={latestLocation}
-                                    status={shipment?.status}
-                                    currentLat={shipment?.current_lat}
-                                    currentLng={shipment?.current_lng}
-                                    originLat={shipment?.origin_lat}
-                                    originLng={shipment?.origin_lng}
-                                    destLat={shipment?.dest_lat}
-                                    destLng={shipment?.dest_lng}
-                                />
-                            </React.Suspense>
+                            <ShipmentMap
+                                origin={shipment?.origin}
+                                destination={shipment?.destination}
+                                currentLocation={latestLocation}
+                                status={shipment?.status}
+                                currentLat={shipment?.current_lat}
+                                currentLng={shipment?.current_lng}
+                                originLat={shipment?.origin_lat}
+                                originLng={shipment?.origin_lng}
+                                destLat={shipment?.dest_lat}
+                                destLng={shipment?.dest_lng}
+                                optimized_polyline={shipment?.optimized_polyline}
+                            />
                         </MapErrorBoundary>
                     </div>
 
@@ -362,33 +470,7 @@ const ShipmentDetail = () => {
                             <h3 className="text-xs font-black text-slate-900 uppercase tracking-[0.3em]">Tracking Timeline</h3>
                         </div>
 
-                        <div className="space-y-10 relative">
-                            <div className="absolute left-[23px] top-2 bottom-2 w-0.5 bg-slate-100"></div>
-
-                            {shipment?.events?.length > 0 ? (
-                                shipment?.events?.map((e, i) => (
-                                    <div key={i} className="flex gap-6 relative group">
-                                        <div className={`w-12 h-12 rounded-2xl flex items-center justify-center z-10 shadow-lg ring-4 ring-white ${i === 0 ? 'bg-primary text-white scale-110' : 'bg-slate-50 text-slate-300'}`}>
-                                            {i === 0 ? <Truck size={20} /> : <Package size={20} />}
-                                        </div>
-                                        <div className="flex-1 border-b border-slate-50 pb-6 last:border-0">
-                                            <div className="flex justify-between items-start mb-1">
-                                                <h4 className={`text-sm font-black uppercase tracking-tight ${i === 0 ? 'text-slate-900' : 'text-slate-400'}`}>
-                                                    {e?.status?.replace(/_/g, ' ') || 'STATUS UPDATE'}
-                                                </h4>
-                                                <span className="text-[10px] font-bold text-slate-300">{formatTime(e?.timestamp)}</span>
-                                            </div>
-                                            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">{e?.location || 'Logistics Hub'}</p>
-                                            <p className="text-xs text-slate-500 font-medium leading-relaxed">{e?.description}</p>
-                                        </div>
-                                    </div>
-                                ))
-                            ) : (
-                                <div className="text-center py-10 text-slate-300 font-bold uppercase text-[10px] tracking-widest">
-                                    Awaiting telemetry signals...
-                                </div>
-                            )}
-                        </div>
+                        <ShipmentTimeline shipmentId={shipment?.id} />
                     </div>
                 </div>
 
@@ -398,8 +480,9 @@ const ShipmentDetail = () => {
                         <div className="space-y-6">
                             {[
                                 { label: 'SKU', value: shipment?.product_id, icon: <Package size={16} /> },
-                                { label: 'Phone', value: shipment?.customer_phone, icon: <Phone size={16} /> },
-                                { label: 'Auth', value: shipment?.id?.split('-')?.[0]?.toUpperCase(), icon: <Shield size={16} /> },
+                                { label: 'Carrier Vehicle', value: shipment?.vehicle_number || 'TN-01-AX-4592', icon: <Truck size={16} /> },
+                                { label: 'Lead Driver', value: shipment?.driver_name || 'R. Kathiravan', icon: <Phone size={16} /> },
+                                { label: 'Auth Checksum', value: shipment?.id?.split('-')?.[0]?.toUpperCase(), icon: <Shield size={16} /> },
                             ].map((d, i) => (
                                 <div key={i} className="p-5 bg-slate-50/50 rounded-2xl border border-slate-100/50 group hover:bg-white transition-all">
                                     <div className="flex items-center gap-2 text-[9px] font-black text-slate-300 uppercase tracking-widest mb-2 group-hover:text-primary transition-colors">
@@ -413,11 +496,79 @@ const ShipmentDetail = () => {
 
                     <div className="glass p-10 rounded-[3rem] bg-primary/5 border-primary/10 text-center relative overflow-hidden">
                         <div className="absolute top-0 right-0 p-4 opacity-5"><Layout size={80} /></div>
-                        <h4 className="text-sm font-black text-slate-900 tracking-tight mb-2">Security Hash</h4>
-                        <div className="text-[9px] font-black text-primary uppercase tracking-[0.2em] mb-6">Verified Protocol</div>
-                        <div className="flex gap-1.5 justify-center">
-                            {[1, 2, 3, 4, 5].map(s => <div key={s} className={`w-2 h-2 rounded-full ${s <= 4 ? 'bg-primary' : 'bg-primary/20'}`}></div>)}
+                        <h4 className="text-sm font-black text-slate-900 tracking-tight mb-2">Immutable Audit Trail</h4>
+                        <div className="text-[9px] font-black text-primary uppercase tracking-[0.2em] mb-6">Blockchain-style verification</div>
+
+                        {blockchainProof ? (
+                            <>
+                                <div className="flex flex-col gap-2 mb-6">
+                                    <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Chain Status</div>
+                                    <div className={`text-sm font-black ${blockchainProof.verification.valid ? 'text-emerald-600' : 'text-rose-600'}`}>
+                                        {blockchainProof.verification.valid ? 'Verified' : 'Tamper Detected'}
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-4 text-left">
+                                    <div className="bg-white/40 p-4 rounded-2xl border border-white/20">
+                                        <div className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Records</div>
+                                        <div className="text-lg font-black text-slate-900">{blockchainProof.recent_records.length}</div>
+                                    </div>
+                                    <div className="bg-white/40 p-4 rounded-2xl border border-white/20">
+                                        <div className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Latest Hash</div>
+                                        <div className="text-xs font-black text-slate-800 break-all">{blockchainProof.recent_records?.[0]?.current_hash?.slice(0, 20)}...</div>
+                                    </div>
+                                </div>
+                            </>
+                        ) : (
+                            <div className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Loading chain proof...</div>
+                        )}
+                    </div>
+
+                    {/* QR Tracking Section */}
+                    <div className="glass p-10 rounded-[3rem] border-slate-100 text-center relative overflow-hidden group">
+                        <div className="absolute inset-0 bg-primary/5 opacity-0 group-hover:opacity-100 transition-opacity duration-700 pointer-events-none"></div>
+                        
+                        {/* Tab Switcher */}
+                        <div className="flex bg-slate-100/50 p-1 rounded-2xl mb-6 relative z-10">
+                            <button 
+                                onClick={() => setQrMode('dashboard')}
+                                className={`flex-1 py-2 text-[9px] font-black uppercase tracking-widest rounded-xl transition-all ${qrMode === 'dashboard' ? 'bg-white text-primary shadow-sm' : 'text-slate-400'}`}
+                            >
+                                Dashboard Sync
+                            </button>
+                            <button 
+                                onClick={() => setQrMode('map')}
+                                className={`flex-1 py-2 text-[9px] font-black uppercase tracking-widest rounded-xl transition-all ${qrMode === 'map' ? 'bg-white text-teal-600 shadow-sm' : 'text-slate-400'}`}
+                            >
+                                Live Map
+                            </button>
                         </div>
+
+                        <div className="mb-6 flex justify-center">
+                            <div className="p-4 bg-white rounded-3xl shadow-xl border border-slate-100 group-hover:scale-105 transition-transform duration-500">
+                                <img
+                                    src={`${import.meta.env.VITE_API_BASE_URL || ''}/api/v1/shipments/${shipment.id}/${qrMode === 'dashboard' ? 'qr' : 'qr-map'}`}
+                                    key={qrMode} // Force reload on mode switch
+                                    alt="Tracking QR"
+                                    className="w-32 h-32"
+                                    onError={(e) => { 
+                                        console.error("QR Load failed, retrying with relative path...");
+                                        if(!e.target.src.includes('?retry')){
+                                            e.target.src = `/api/v1/shipments/${shipment.id}/${qrMode === 'dashboard' ? 'qr' : 'qr-map'}?retry=true`;
+                                        }
+                                    }}
+                                />
+                            </div>
+                        </div>
+                        <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] mb-2 flex items-center justify-center gap-2">
+                            <QrCode size={14} className={qrMode === 'dashboard' ? "text-primary" : "text-teal-500"} /> 
+                            {qrMode === 'dashboard' ? 'Mobile Dashboard' : 'Direct GPS Sync'}
+                        </h4>
+                        <p className="text-[9px] font-bold text-slate-300 uppercase tracking-widest leading-relaxed px-4">
+                            {qrMode === 'dashboard' 
+                                ? 'Scan to watch the animated live tracking dashboard on your phone' 
+                                : 'Scan to open the current GPS location directly in Google Maps'}
+                        </p>
                     </div>
                 </div>
             </div>

@@ -1,9 +1,9 @@
 import api from './api';
 
 const shipmentService = {
-    getShipments: async (q = '') => {
+    getShipments: async (q = '', skip = 0, limit = 10) => {
         try {
-            const response = await api.get(`/shipments/?q=${q}`);
+            const response = await api.get(`/shipments/?q=${q}&skip=${skip}&limit=${limit}`);
             console.log('📦 Shipment data received:', response.data);
             return response.data;
         } catch (err) {
@@ -19,6 +19,26 @@ const shipmentService = {
 
     getAnalytics: async () => {
         const response = await api.get('/analytics/shipment-trends');
+        return response.data;
+    },
+
+    getDeliverySuccessRate: async () => {
+        const response = await api.get('/analytics/success-rate');
+        return response.data;
+    },
+
+    getAverageDeliveryTime: async () => {
+        const response = await api.get('/analytics/average-delivery-time');
+        return response.data;
+    },
+
+    getDelayAnalysis: async () => {
+        const response = await api.get('/analytics/delay-analysis');
+        return response.data;
+    },
+
+    getShipmentVolumeTrends: async (days = 30) => {
+        const response = await api.get(`/analytics/volume-trends?days=${days}`);
         return response.data;
     },
 
@@ -57,8 +77,23 @@ const shipmentService = {
         return response.data;
     },
 
+    getShipmentTelemetry: async (shipmentId) => {
+        const response = await api.get(`/shipments/${shipmentId}/telemetry`);
+        return response.data;
+    },
+
+    getShipmentBlockchainProof: async (shipmentId) => {
+        const response = await api.get(`/shipments/${shipmentId}/blockchain`);
+        return response.data;
+    },
+
     clearAllNotifications: async () => {
         const response = await api.delete('/notifications/clear-all');
+        return response.data;
+    },
+    
+    getVaultFiles: async () => {
+        const response = await api.get('/shipments/vault/files');
         return response.data;
     }
 };

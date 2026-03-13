@@ -24,6 +24,10 @@ const useWebSocket = (user_id, onUpdate) => {
         socket.onmessage = (event) => {
             try {
                 const data = JSON.parse(event.data);
+                if (data.type === 'HEARTBEAT') {
+                    // console.log('💓 Heartbeat received');
+                    return;
+                }
                 console.log('📡 Live Update Received:', data);
                 if (onUpdate) {
                     onUpdate(data);

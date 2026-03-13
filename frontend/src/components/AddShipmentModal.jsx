@@ -11,6 +11,7 @@ const AddShipmentModal = ({ isOpen, onClose, onSuccess }) => {
         product_id: '',
         origin: '',
         destination: '',
+        current_location: '',
         customer_email: '',
         customer_phone: '',
         ordered_at: new Date().toISOString().split('T')[0],
@@ -178,6 +179,19 @@ const AddShipmentModal = ({ isOpen, onClose, onSuccess }) => {
                                     onChange={e => setFormData({ ...formData, destination: e.target.value })}
                                     className="w-full pl-14 pr-5 py-5 bg-slate-50 border border-slate-100 rounded-[1.5rem] text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all font-black uppercase tracking-widest text-[10px] placeholder:text-slate-300"
                                     placeholder="Target Port"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="space-y-3 md:col-span-2">
+                            <label className="block text-[10px] font-black text-primary uppercase tracking-widest ml-1">📍 Live Location Hub (Starts Tracking Here)</label>
+                            <div className="relative group">
+                                <MapPin className="absolute left-5 top-1/2 -translate-y-1/2 text-primary group-focus-within:text-secondary transition-colors" size={18} />
+                                <input
+                                    value={formData.current_location}
+                                    onChange={e => setFormData({ ...formData, current_location: e.target.value })}
+                                    className="w-full pl-14 pr-5 py-5 bg-primary/5 border border-primary/20 rounded-[1.5rem] text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all font-black uppercase tracking-widest text-[10px] placeholder:text-slate-400"
+                                    placeholder="Current Waypoint (e.g. Bangalore Hub)"
                                 />
                             </div>
                         </div>

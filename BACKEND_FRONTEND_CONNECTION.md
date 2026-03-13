@@ -71,14 +71,42 @@ server: {
 }
 ```
 
-### 2. Backend Configuration
+### 2. Backend Configuration (Supabase)
 **File:** `backend/.env`
 ```dotenv
-DATABASE_URL=sqlite:///./shipping.db
-GOOGLE_MAPS_API_KEY=AIzaSyBV3epF9qx2JphGtcg52VppppYFFGHYT0c
-REDIS_URL=redis://localhost:6379/0
-SECRET_KEY=your-super-secret-key
+# SOURCE_DATABASE_URL: local SQLITE database file holding your existing data.
+# (This is the source used for migration to Supabase.)
+SOURCE_DATABASE_URL="sqlite:///shipping_v3.db"
+
+# TARGET_DATABASE_URL: Your Supabase Postgres database.
+# Replace <YOUR_SUPABASE_DB_PASSWORD> with the real password.
+TARGET_DATABASE_URL="postgresql://postgres:<YOUR_SUPABASE_DB_PASSWORD>@rjbvhduluxdxmfmucxpj.supabase.co:5432/postgres"
+
+# Keep DATABASE_URL set so the backend uses Supabase by default.
+DATABASE_URL="postgresql://postgres:<YOUR_SUPABASE_DB_PASSWORD>@rjbvhduluxdxmfmucxpj.supabase.co:5432/postgres"
+
+PROJECT_NAME="Real-Time Unified Shipment Tracking Platform"
+VERSION="1.0.0"
+REDIS_URL="redis://localhost:6379/0"
+SECRET_KEY="your-super-secret-key"
+ALGORITHM=HS256
+ACCESS_TOKEN_EXPIRE_MINUTES=30
+
+# Optional Supabase configuration for auth/storage integration
+SUPABASE_URL="https://rjbvhduluxdxmfmucxpj.supabase.co"
+SUPABASE_SERVICE_ROLE_KEY="<YOUR_SUPABASE_SERVICE_ROLE_KEY>"
+SUPABASE_ANON_KEY="<YOUR_SUPABASE_ANON_KEY>"
 ```
+
+#### Migrate Local Sqlite Data into Supabase
+Run the provided migration script after configuring the `.env` values:
+
+```powershell
+cd backend
+python -m backend.scripts.migrate_to_supabase
+```
+
+> ✅ Make sure `SOURCE_DATABASE_URL` points to your local sqlite file and `TARGET_DATABASE_URL` points to your Supabase Postgres instance.
 
 **File:** `backend/app/main.py`
 ```python
